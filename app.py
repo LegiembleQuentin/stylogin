@@ -2,12 +2,16 @@
 
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 from security.authentication import AuthenticationEnforcer
+from security.authorization import AuthorizationEnforcer
 
 app = Flask(__name__)
 app.secret_key = 'dev-secret-key-change-in-production'  # À changer en production !
 
 # Initialiser l'AuthenticationEnforcer
 auth_enforcer = AuthenticationEnforcer()
+
+# Initialiser l'AuthorizationEnforcer avec l'AuthenticationEnforcer
+authz_enforcer = AuthorizationEnforcer(authentication_enforcer=auth_enforcer)
 
 # Créer quelques utilisateurs de test
 auth_enforcer.register_user('admin', 'Admin123!', 'admin')
@@ -63,15 +67,31 @@ def logout():
     return redirect(url_for('login'))
 
 
+@app.route('/admin')
+@authz_enforcer.require_permission('admin', 'admin')
+def admin_page():
+    """Page admin - accessible seulement aux administrateurs"""
+    auth_result = auth_enforcer.check_authentication()
+    return render_template('admin.html',
+                         username=auth_result['username'],
+                         role=auth_result['role'])
+
+
 if __name__ == '__main__':
     print("=" * 50)
-    print("APPLICATION DE TEST - Authentication Enforcer")
+    print("APPLICATION DE TEST - Security Patterns")
     print("=" * 50)
     print("\nUtilisateurs de test créés :")
     print("  - admin / Admin123! (rôle: admin)")
     print("  - editor / Editor123! (rôle: editor)")
     print("  - viewer / Viewer123! (rôle: viewer)")
-    print("\nTestez le brute force avec 5+ tentatives échouées")
+    print("\nRoutes disponibles :")
+    print("  - /login : Page de connexion")
+    print("  - /dashboard : Tableau de bord (authentification requise)")
+    print("  - /admin : Page admin (rôle admin + permission admin requis)")
+    print("\nTestez le RBAC :")
+    print("  - Connectez-vous avec 'viewer' et essayez d'accéder à /admin")
+    print("  - Vous devriez recevoir une erreur 403 (Forbidden)")
     print("=" * 50)
     print("\nApplication accessible sur http://localhost:5000")
     print("\nAppuyez sur Ctrl+C pour arrêter\n")

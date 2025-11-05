@@ -12,13 +12,11 @@ class AuthenticationEnforcer:
     Implémente le pattern Authentication Enforcer pour sécuriser l'accès à l'application.
     """
     
-    # Durée de validité des sessions (30 minutes)
+    # token 30mn
     SESSION_DURATION = timedelta(minutes=30)
     
-    # Nombre maximum de tentatives de connexion échouées avant blocage
+    # 5tentatives ratés apres ca degage pdt 15mn
     MAX_FAILED_ATTEMPTS = 5
-    
-    # Durée de blocage après trop de tentatives échouées (en minutes)
     BLOCK_DURATION = timedelta(minutes=15)
     
     def __init__(self, audit_logger=None):
@@ -28,19 +26,14 @@ class AuthenticationEnforcer:
         Args:
             audit_logger: Instance de SecurityAuditLogger pour logger les événements
         """
-        # Stockage des utilisateurs (en mémoire pour l'instant)
-        # Format: {username: {'password_hash': hash, 'role': role, ...}}
+
         self.users = {}
         
-        # Stockage des sessions actives
-        # Format: {session_id: {'username': username, 'created_at': datetime, 'last_activity': datetime}}
         self.active_sessions = {}
         
         # Suivi des tentatives de connexion échouées
-        # Format: {ip_address: {'count': int, 'blocked_until': datetime}}
         self.failed_attempts = {}
         
-        # Logger d'audit (sera intégré avec SecurityAuditLogger dans l'exercice 5)
         self.audit_logger = audit_logger
     
     def register_user(self, username, password, role='viewer'):
@@ -58,7 +51,7 @@ class AuthenticationEnforcer:
         if username in self.users:
             return False
         
-        # Hachage du mot de passe avec Werkzeug (PBKDF2)
+        # Hachage avec Werkzeug (PBKDF2)
         password_hash = generate_password_hash(password)
         
         self.users[username] = {
@@ -212,7 +205,6 @@ class AuthenticationEnforcer:
         session_info = self.active_sessions[session_id]
         last_activity = session_info['last_activity']
         
-        # Vérifier si la session a expiré (30 minutes d'inactivité)
         if datetime.now() - last_activity > self.SESSION_DURATION:
             # Session expirée, la supprimer
             del self.active_sessions[session_id]

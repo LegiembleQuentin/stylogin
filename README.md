@@ -66,17 +66,17 @@ security_app/                 # Dossier du repo Git
 - [x] Installation des dépendances (Flask, Flask-Login, Werkzeug)
 - [x] Création de la structure de fichiers
 
-### Exercice 2 : Pattern Authentication Enforcer
-- [ ] Implémentation de la classe `AuthenticationEnforcer`
-- [ ] Gestion des sessions utilisateur (expiration 30 minutes)
-- [ ] Hachage des mots de passe avec Werkzeug
-- [ ] Protection contre le brute force (5 tentatives)
-- [ ] Logging des tentatives de connexion
+### Exercice 2 : Pattern Authentication Enforcer ✅
+- [x] Implémentation de la classe `AuthenticationEnforcer`
+- [x] Gestion des sessions utilisateur (expiration 30 minutes)
+- [x] Hachage des mots de passe avec Werkzeug
+- [x] Protection contre le brute force (5 tentatives)
+- [x] Logging des tentatives de connexion
 
 **Choix d'implémentation** :
 - Méthode de hachage utilisée : `werkzeug.security.generate_password_hash()` (PBKDF2)
-- Gestion du renouvellement des sessions : [À documenter]
-- Protection brute force : [À documenter]
+- Gestion du renouvellement des sessions : Renouvellement automatique à chaque vérification via `_update_session_activity()`
+- Protection brute force : Compteur par IP avec blocage de 15 minutes après 5 tentatives échouées
 
 ### Exercice 3 : Pattern Authorization (RBAC)
 - [ ] Implémentation de la classe `AuthorizationEnforcer`
