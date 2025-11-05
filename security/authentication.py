@@ -217,6 +217,15 @@ class AuthenticationEnforcer:
             )
             blocked_until = attempt.get('blocked_until') if attempt else None
             
+            if self.audit_logger:
+                attempt_info = Database.execute_query(
+                    "SELECT count FROM failed_attempts WHERE ip_address = %s",
+                    (ip_address,),
+                    fetch_one=True
+                )
+                attempt_count = attempt_info.get('count', 0) if attempt_info else 0
+                self.audit_logger.log_brute_force(ip_address, attempt_count)
+            
             self._log_authentication_event(
                 'LOGIN_ATTEMPT',
                 username,

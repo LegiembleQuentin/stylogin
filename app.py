@@ -5,14 +5,16 @@ from security.authentication import AuthenticationEnforcer
 from security.authorization import AuthorizationEnforcer
 from security.database import Database
 from security.validation import InputValidator
+from security.audit import SecurityAuditLogger
 
 app = Flask(__name__)
 app.secret_key = 'dev-secret-key-change-in-production'
 
 Database.initialize()
 
-auth_enforcer = AuthenticationEnforcer()
-authz_enforcer = AuthorizationEnforcer(authentication_enforcer=auth_enforcer)
+audit_logger = SecurityAuditLogger()
+auth_enforcer = AuthenticationEnforcer(audit_logger=audit_logger)
+authz_enforcer = AuthorizationEnforcer(authentication_enforcer=auth_enforcer, audit_logger=audit_logger)
 
 try:
     auth_enforcer.register_user('admin', 'Admin123!', 'admin')
@@ -70,11 +72,18 @@ def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
+        ip_address = request.remote_addr
         
         sql_injection_username, _ = InputValidator.detect_sql_injection(username)
         sql_injection_password, _ = InputValidator.detect_sql_injection(password)
         
-        if sql_injection_username or sql_injection_password:
+        if sql_injection_username:
+            audit_logger.log_sql_injection(username, ip_address, username)
+            flash('Tentative d\'injection détectée. Accès refusé.', 'error')
+            return render_template('login.html')
+        
+        if sql_injection_password:
+            audit_logger.log_sql_injection(username, ip_address, password)
             flash('Tentative d\'injection détectée. Accès refusé.', 'error')
             return render_template('login.html')
         
