@@ -3,76 +3,19 @@
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask import session, request
+from security.database import Database
 import time
 
 
 class AuthenticationEnforcer:
-    """
-    Classe centralisée pour gérer l'authentification des utilisateurs.
-    Implémente le pattern Authentication Enforcer pour sécuriser l'accès à l'application.
-    """
-    
-    # token 30mn
     SESSION_DURATION = timedelta(minutes=30)
-    
-    # 5tentatives ratés apres ca degage pdt 15mn
     MAX_FAILED_ATTEMPTS = 5
     BLOCK_DURATION = timedelta(minutes=15)
     
     def __init__(self, audit_logger=None):
-        """
-        Initialise l'AuthenticationEnforcer.
-        
-        Args:
-            audit_logger: Instance de SecurityAuditLogger pour logger les événements
-        """
-
-        self.users = {}
-        
-        self.active_sessions = {}
-        
-        # Suivi des tentatives de connexion échouées
-        self.failed_attempts = {}
-        
         self.audit_logger = audit_logger
     
-    def register_user(self, username, password, role='viewer'):
-        """
-        Enregistre un nouvel utilisateur avec mot de passe haché.
-        
-        Args:
-            username: Nom d'utilisateur
-            password: Mot de passe en clair
-            role: Rôle de l'utilisateur (admin, editor, viewer)
-            
-        Returns:
-            bool: True si l'utilisateur a été créé avec succès
-        """
-        if username in self.users:
-            return False
-        
-        # Hachage avec Werkzeug (PBKDF2)
-        password_hash = generate_password_hash(password)
-        
-        self.users[username] = {
-            'password_hash': password_hash,
-            'role': role,
-            'created_at': datetime.now()
-        }
-        
-        return True
-    
     def _log_authentication_event(self, event_type, username, ip_address, success, details=None):
-        """
-        Log un événement d'authentification.
-        
-        Args:
-            event_type: Type d'événement (LOGIN_ATTEMPT, LOGOUT, etc.)
-            username: Nom d'utilisateur (peut être None)
-            ip_address: Adresse IP
-            success: True si succès, False sinon
-            details: Détails supplémentaires (dict)
-        """
         if self.audit_logger:
             self.audit_logger.log_event(
                 event_type=event_type,
@@ -82,97 +25,82 @@ class AuthenticationEnforcer:
                 details=details or {}
             )
         else:
-            # Logging temporaire jusqu'à l'intégration du SecurityAuditLogger
             print(f"[AUDIT] {event_type} - User: {username}, IP: {ip_address}, Success: {success}")
     
     def _is_ip_blocked(self, ip_address):
-        """
-        Vérifie si une adresse IP est bloquée à cause de trop de tentatives échouées.
+        attempt = Database.execute_query(
+            "SELECT blocked_until FROM failed_attempts WHERE ip_address = %s",
+            (ip_address,),
+            fetch_one=True
+        )
         
-        Args:
-            ip_address: Adresse IP à vérifier
-            
-        Returns:
-            bool: True si l'IP est bloquée
-        """
-        if ip_address not in self.failed_attempts:
+        if not attempt:
             return False
         
-        attempt_info = self.failed_attempts[ip_address]
-        
-        # Vérifier si le blocage est toujours actif
-        if 'blocked_until' in attempt_info:
-            if datetime.now() < attempt_info['blocked_until']:
+        if attempt.get('blocked_until'):
+            if datetime.now() < attempt['blocked_until']:
                 return True
             else:
-                # Le blocage a expiré, réinitialiser
-                del attempt_info['blocked_until']
+                Database.execute_query(
+                    "UPDATE failed_attempts SET blocked_until = NULL WHERE ip_address = %s",
+                    (ip_address,)
+                )
         
         return False
     
     def _record_failed_attempt(self, ip_address):
-        """
-        Enregistre une tentative de connexion échouée.
+        attempt = Database.execute_query(
+            "SELECT count FROM failed_attempts WHERE ip_address = %s",
+            (ip_address,),
+            fetch_one=True
+        )
         
-        Args:
-            ip_address: Adresse IP de la tentative
-            
-        Returns:
-            bool: True si l'IP est maintenant bloquée
-        """
-        if ip_address not in self.failed_attempts:
-            self.failed_attempts[ip_address] = {'count': 0}
+        if not attempt:
+            Database.execute_query(
+                "INSERT INTO failed_attempts (ip_address, count) VALUES (%s, 1)",
+                (ip_address,)
+            )
+            return False
         
-        self.failed_attempts[ip_address]['count'] += 1
+        new_count = attempt['count'] + 1
+        is_blocked = False
         
-        # Si on atteint le maximum, bloquer l'IP
-        if self.failed_attempts[ip_address]['count'] >= self.MAX_FAILED_ATTEMPTS:
-            self.failed_attempts[ip_address]['blocked_until'] = datetime.now() + self.BLOCK_DURATION
-            return True
+        if new_count >= self.MAX_FAILED_ATTEMPTS:
+            blocked_until = datetime.now() + self.BLOCK_DURATION
+            Database.execute_query(
+                "UPDATE failed_attempts SET count = %s, blocked_until = %s WHERE ip_address = %s",
+                (new_count, blocked_until, ip_address)
+            )
+            is_blocked = True
+        else:
+            Database.execute_query(
+                "UPDATE failed_attempts SET count = %s WHERE ip_address = %s",
+                (new_count, ip_address)
+            )
         
-        return False
+        return is_blocked
     
     def _reset_failed_attempts(self, ip_address):
-        """
-        Réinitialise le compteur de tentatives échouées pour une IP.
-        
-        Args:
-            ip_address: Adresse IP à réinitialiser
-        """
-        if ip_address in self.failed_attempts:
-            self.failed_attempts[ip_address]['count'] = 0
-            if 'blocked_until' in self.failed_attempts[ip_address]:
-                del self.failed_attempts[ip_address]['blocked_until']
+        Database.execute_query(
+            "UPDATE failed_attempts SET count = 0, blocked_until = NULL WHERE ip_address = %s",
+            (ip_address,)
+        )
     
     def _get_session_id(self):
-        """
-        Génère ou récupère l'ID de session Flask.
-        
-        Returns:
-            str: ID de session
-        """
         if 'session_id' not in session:
             session['session_id'] = f"session_{int(time.time())}_{id(session)}"
         return session['session_id']
     
     def _create_session(self, username):
-        """
-        Crée une nouvelle session pour un utilisateur.
-        
-        Args:
-            username: Nom d'utilisateur
-            
-        Returns:
-            str: ID de session créé
-        """
         session_id = self._get_session_id()
         now = datetime.now()
         
-        self.active_sessions[session_id] = {
-            'username': username,
-            'created_at': now,
-            'last_activity': now
-        }
+        Database.execute_query(
+            """INSERT INTO sessions (session_id, username, created_at, last_activity)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (session_id) DO UPDATE SET last_activity = %s""",
+            (session_id, username, now, now, now)
+        )
         
         session['username'] = username
         session['authenticated'] = True
@@ -180,81 +108,60 @@ class AuthenticationEnforcer:
         return session_id
     
     def _update_session_activity(self, session_id):
-        """
-        Met à jour la dernière activité d'une session.
-        
-        Args:
-            session_id: ID de session
-        """
-        if session_id in self.active_sessions:
-            self.active_sessions[session_id]['last_activity'] = datetime.now()
+        Database.execute_query(
+            "UPDATE sessions SET last_activity = %s WHERE session_id = %s",
+            (datetime.now(), session_id)
+        )
     
     def _is_session_valid(self, session_id):
-        """
-        Vérifie si une session est toujours valide (non expirée).
+        session_data = Database.execute_query(
+            "SELECT last_activity FROM sessions WHERE session_id = %s",
+            (session_id,),
+            fetch_one=True
+        )
         
-        Args:
-            session_id: ID de session à vérifier
-            
-        Returns:
-            bool: True si la session est valide
-        """
-        if session_id not in self.active_sessions:
+        if not session_data:
             return False
         
-        session_info = self.active_sessions[session_id]
-        last_activity = session_info['last_activity']
+        last_activity = session_data['last_activity']
         
         if datetime.now() - last_activity > self.SESSION_DURATION:
-            # Session expirée, la supprimer
-            del self.active_sessions[session_id]
+            Database.execute_query(
+                "DELETE FROM sessions WHERE session_id = %s",
+                (session_id,)
+            )
             return False
         
         return True
     
     def _cleanup_expired_sessions(self):
-        """
-        Nettoie les sessions expirées de la mémoire.
-        """
-        expired_sessions = []
-        now = datetime.now()
-        
-        for session_id, session_info in self.active_sessions.items():
-            if now - session_info['last_activity'] > self.SESSION_DURATION:
-                expired_sessions.append(session_id)
-        
-        for session_id in expired_sessions:
-            del self.active_sessions[session_id]
+        cutoff_time = datetime.now() - self.SESSION_DURATION
+        Database.execute_query(
+            "DELETE FROM sessions WHERE last_activity < %s",
+            (cutoff_time,)
+        )
+    
+    def register_user(self, username, password, role='viewer'):
+        try:
+            password_hash = generate_password_hash(password)
+            Database.execute_query(
+                "INSERT INTO users (username, password_hash, role) VALUES (%s, %s, %s)",
+                (username, password_hash, role)
+            )
+            return True
+        except Exception:
+            return False
     
     def check_authentication(self, username=None, password=None):
-        """
-        Vérifie l'authentification de l'utilisateur.
-        Peut être utilisé pour :
-        - Vérifier une session existante (si username et password sont None)
-        - Authentifier avec username/password
-        
-        Args:
-            username: Nom d'utilisateur (optionnel si session existe)
-            password: Mot de passe en clair (optionnel si session existe)
-            
-        Returns:
-            dict: {
-                'authenticated': bool,
-                'username': str ou None,
-                'role': str ou None,
-                'message': str
-            }
-        """
         ip_address = request.remote_addr if request else '127.0.0.1'
         
-        # Nettoyer les sessions expirées périodiquement
         self._cleanup_expired_sessions()
         
-        # Cas 1: Vérification d'une session existante (pour les routes protégées)
         if username is None and password is None:
             session_id = session.get('session_id')
             
-            if not session_id or session_id not in self.active_sessions:
+            if not session_id or not self._is_session_valid(session_id):
+                session.clear()
                 return {
                     'authenticated': False,
                     'username': None,
@@ -262,19 +169,30 @@ class AuthenticationEnforcer:
                     'message': 'Aucune session active'
                 }
             
-            if not self._is_session_valid(session_id):
-                session.clear()
+            self._update_session_activity(session_id)
+            
+            session_data = Database.execute_query(
+                "SELECT username FROM sessions WHERE session_id = %s",
+                (session_id,),
+                fetch_one=True
+            )
+            
+            if not session_data:
                 return {
                     'authenticated': False,
                     'username': None,
                     'role': None,
-                    'message': 'Session expirée'
+                    'message': 'Session invalide'
                 }
             
-            # Session valide, mettre à jour l'activité
-            self._update_session_activity(session_id)
-            username = self.active_sessions[session_id]['username']
-            role = self.users.get(username, {}).get('role', 'viewer')
+            username = session_data['username']
+            user_data = Database.execute_query(
+                "SELECT role FROM users WHERE username = %s",
+                (username,),
+                fetch_one=True
+            )
+            
+            role = user_data['role'] if user_data else 'viewer'
             
             return {
                 'authenticated': True,
@@ -283,7 +201,6 @@ class AuthenticationEnforcer:
                 'message': 'Session valide'
             }
         
-        # Cas 2: Authentification avec username/password
         if not username or not password:
             return {
                 'authenticated': False,
@@ -292,24 +209,35 @@ class AuthenticationEnforcer:
                 'message': 'Username et password requis'
             }
         
-        # Vérifier si l'IP est bloquée
         if self._is_ip_blocked(ip_address):
+            attempt = Database.execute_query(
+                "SELECT blocked_until FROM failed_attempts WHERE ip_address = %s",
+                (ip_address,),
+                fetch_one=True
+            )
+            blocked_until = attempt.get('blocked_until') if attempt else None
+            
             self._log_authentication_event(
                 'LOGIN_ATTEMPT',
                 username,
                 ip_address,
                 False,
-                {'reason': 'IP blocked', 'blocked_until': str(self.failed_attempts[ip_address].get('blocked_until'))}
+                {'reason': 'IP blocked', 'blocked_until': str(blocked_until)}
             )
             return {
                 'authenticated': False,
                 'username': None,
                 'role': None,
-                'message': f'Trop de tentatives échouées. Bloqué jusqu\'à {self.failed_attempts[ip_address].get("blocked_until")}'
+                'message': f'Trop de tentatives échouées. Bloqué jusqu\'à {blocked_until}'
             }
         
-        # Vérifier si l'utilisateur existe
-        if username not in self.users:
+        user_data = Database.execute_query(
+            "SELECT password_hash, role FROM users WHERE username = %s",
+            (username,),
+            fetch_one=True
+        )
+        
+        if not user_data:
             self._record_failed_attempt(ip_address)
             self._log_authentication_event(
                 'LOGIN_ATTEMPT',
@@ -325,9 +253,7 @@ class AuthenticationEnforcer:
                 'message': 'Identifiants invalides'
             }
         
-        # Vérifier le mot de passe
-        stored_hash = self.users[username]['password_hash']
-        if not check_password_hash(stored_hash, password):
+        if not check_password_hash(user_data['password_hash'], password):
             is_blocked = self._record_failed_attempt(ip_address)
             self._log_authentication_event(
                 'LOGIN_ATTEMPT',
@@ -348,10 +274,8 @@ class AuthenticationEnforcer:
                 'message': message
             }
         
-        # Authentification réussie
         self._reset_failed_attempts(ip_address)
         session_id = self._create_session(username)
-        role = self.users[username]['role']
         
         self._log_authentication_event(
             'LOGIN_ATTEMPT',
@@ -364,23 +288,20 @@ class AuthenticationEnforcer:
         return {
             'authenticated': True,
             'username': username,
-            'role': role,
+            'role': user_data['role'],
             'message': 'Authentification réussie'
         }
     
     def logout(self):
-        """
-        Déconnecte l'utilisateur actuel.
-        
-        Returns:
-            bool: True si déconnexion réussie
-        """
         session_id = session.get('session_id')
         username = session.get('username')
         ip_address = request.remote_addr if request else '127.0.0.1'
         
-        if session_id and session_id in self.active_sessions:
-            del self.active_sessions[session_id]
+        if session_id:
+            Database.execute_query(
+                "DELETE FROM sessions WHERE session_id = %s",
+                (session_id,)
+            )
         
         session.clear()
         
@@ -396,24 +317,13 @@ class AuthenticationEnforcer:
         return True
     
     def get_user_role(self, username):
-        """
-        Récupère le rôle d'un utilisateur.
-        
-        Args:
-            username: Nom d'utilisateur
-            
-        Returns:
-            str ou None: Rôle de l'utilisateur
-        """
-        return self.users.get(username, {}).get('role')
+        user_data = Database.execute_query(
+            "SELECT role FROM users WHERE username = %s",
+            (username,),
+            fetch_one=True
+        )
+        return user_data['role'] if user_data else None
     
     def is_authenticated(self):
-        """
-        Vérifie rapidement si l'utilisateur actuel est authentifié.
-        
-        Returns:
-            bool: True si authentifié
-        """
         result = self.check_authentication()
         return result['authenticated']
-

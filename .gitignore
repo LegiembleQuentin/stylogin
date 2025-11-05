@@ -12,6 +12,10 @@ __pycache__/
 *$py.class
 *.so
 
+# Variables d'environnement
+.env
+.env.local
+
 # Distribution / packaging
 .Python
 build/

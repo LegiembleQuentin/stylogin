@@ -3,20 +3,23 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 from security.authentication import AuthenticationEnforcer
 from security.authorization import AuthorizationEnforcer
+from security.database import Database
+from security.validation import InputValidator
 
 app = Flask(__name__)
-app.secret_key = 'dev-secret-key-change-in-production'  # À changer en production !
+app.secret_key = 'dev-secret-key-change-in-production'
 
-# Initialiser l'AuthenticationEnforcer
+Database.initialize()
+
 auth_enforcer = AuthenticationEnforcer()
-
-# Initialiser l'AuthorizationEnforcer avec l'AuthenticationEnforcer
 authz_enforcer = AuthorizationEnforcer(authentication_enforcer=auth_enforcer)
 
-# Créer quelques utilisateurs de test
-auth_enforcer.register_user('admin', 'Admin123!', 'admin')
-auth_enforcer.register_user('editor', 'Editor123!', 'editor')
-auth_enforcer.register_user('viewer', 'Viewer123!', 'viewer')
+try:
+    auth_enforcer.register_user('admin', 'Admin123!', 'admin')
+    auth_enforcer.register_user('editor', 'Editor123!', 'editor')
+    auth_enforcer.register_user('viewer', 'Viewer123!', 'viewer')
+except Exception:
+    pass
 
 
 @app.route('/')
@@ -27,14 +30,57 @@ def index():
     return redirect(url_for('login'))
 
 
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    """Page d'inscription"""
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        confirm_password = request.form.get('confirm_password', '')
+        role = request.form.get('role', 'viewer')
+        
+        if password != confirm_password:
+            flash('Les mots de passe ne correspondent pas', 'error')
+            return render_template('register.html')
+        
+        is_valid, errors = InputValidator.validate_and_sanitize_register_data(username, password)
+        
+        if not is_valid:
+            for error in errors:
+                flash(error, 'error')
+            return render_template('register.html')
+        
+        if role not in ['admin', 'editor', 'viewer']:
+            role = 'viewer'
+        
+        sanitized_username = InputValidator.sanitize_html(username)
+        
+        if auth_enforcer.register_user(sanitized_username, password, role):
+            flash('Inscription réussie ! Vous pouvez maintenant vous connecter', 'success')
+            return redirect(url_for('login'))
+        else:
+            flash('Ce nom d\'utilisateur existe déjà', 'error')
+    
+    return render_template('register.html')
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     """Page de connexion"""
     if request.method == 'POST':
-        username = request.form.get('username')
-        password = request.form.get('password')
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
         
-        result = auth_enforcer.check_authentication(username, password)
+        sql_injection_username, _ = InputValidator.detect_sql_injection(username)
+        sql_injection_password, _ = InputValidator.detect_sql_injection(password)
+        
+        if sql_injection_username or sql_injection_password:
+            flash('Tentative d\'injection détectée. Accès refusé.', 'error')
+            return render_template('login.html')
+        
+        sanitized_username = InputValidator.sanitize_html(username)
+        
+        result = auth_enforcer.check_authentication(sanitized_username, password)
         
         if result['authenticated']:
             flash(f"Connexion réussie ! Bienvenue {result['username']} ({result['role']})", 'success')
