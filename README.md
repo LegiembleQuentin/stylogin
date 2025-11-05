@@ -1,175 +1,128 @@
-# Design Patterns en Sécurité Applicative - TP
+# Application Web Sécurisée - Design Patterns en Sécurité
 
-Application web sécurisée en Python avec Flask implémentant les Design Patterns de sécurité.
+Application Flask implémentant les Design Patterns de sécurité applicative : Authentication Enforcer, Authorization RBAC, Input Validation et Security Audit Logging.
 
-## 📋 Table des matières
-
-- [Installation](#installation)
-- [Structure du projet](#structure-du-projet)
-- [Exercices](#exercices)
-- [Documentation](#documentation)
-
-## 🚀 Installation
+## Installation
 
 ### Prérequis
-
 - Python 3.12 ou supérieur
-- pip (gestionnaire de packages Python)
+- Docker et Docker Compose
+- pip
 
-### Étapes d'installation
+### Installation locale
 
-1. **Cloner ou télécharger le projet** et se placer dans le dossier :
+1. Se placer dans le dossier du projet :
 ```bash
 cd security_app
 ```
 
-2. **Créer un environnement virtuel** dans le dossier du projet :
+2. Créer et activer l'environnement virtuel :
 ```bash
 python -m venv security_patterns_env
+# Windows :
+security_patterns_env\Scripts\activate
+# Linux/Mac :
+source security_patterns_env/bin/activate
 ```
 
-3. **Activer l'environnement virtuel** :
-   - Windows : `security_patterns_env\Scripts\activate`
-   - Linux/Mac : `source security_patterns_env/bin/activate`
-
-4. **Installer les dépendances** :
+3. Installer les dépendances :
 ```bash
 pip install -r requirements.txt
 ```
 
-## 📁 Structure du projet
-
-```
-security_app/                 # Dossier du repo Git
-├── .gitignore
-├── README.md
-├── requirements.txt
-├── security_patterns_env/     # Environnement virtuel (ignoré par Git, créé localement)
-├── app.py                    # Application Flask principale
-├── security/                 # Module de sécurité
-│   ├── __init__.py
-│   ├── authentication.py     # Pattern Authentication Enforcer
-│   ├── authorization.py     # Pattern Authorization (RBAC)
-│   ├── validation.py         # Pattern Input Validation
-│   └── audit.py              # Pattern Security Audit Logging
-└── templates/                # Templates HTML
-    ├── login.html
-    └── dashboard.html
-```
-
-**Note** : `security_patterns_env/` est exclu du Git via `.gitignore`. Chaque développeur doit créer son propre environnement virtuel localement.
-
-## 📚 Exercices
-
-### Exercice 1 : Mise en place du projet ✅
-- [x] Création de l'environnement virtuel
-- [x] Installation des dépendances (Flask, Flask-Login, Werkzeug)
-- [x] Création de la structure de fichiers
-
-### Exercice 2 : Pattern Authentication Enforcer ✅
-- [x] Implémentation de la classe `AuthenticationEnforcer`
-- [x] Gestion des sessions utilisateur (expiration 30 minutes)
-- [x] Hachage des mots de passe avec Werkzeug
-- [x] Protection contre le brute force (5 tentatives)
-- [x] Logging des tentatives de connexion
-
-**Choix d'implémentation** :
-- Méthode de hachage utilisée : `werkzeug.security.generate_password_hash()` (PBKDF2)
-- Gestion du renouvellement des sessions : Renouvellement automatique à chaque vérification via `_update_session_activity()`
-- Protection brute force : Compteur par IP avec blocage de 15 minutes après 5 tentatives échouées
-
-### Exercice 3 : Pattern Authorization (RBAC)
-- [ ] Implémentation de la classe `AuthorizationEnforcer`
-- [ ] Système de rôles : Admin, Editor, Viewer
-- [ ] Méthode `can_access(user, resource, action)`
-- [ ] Décorateur `@require_permission`
-
-**Rôles et permissions** :
-- **Admin** : read, write, delete, admin
-- **Editor** : read, write
-- **Viewer** : read
-
-### Exercice 4 : Pattern Input Validation
-- [ ] Classe `InputValidator`
-- [ ] Validation email (regex)
-- [ ] Validation mot de passe (8 caractères min, majuscule, minuscule, chiffre, caractère spécial)
-- [ ] Validation nom d'utilisateur (3-20 caractères alphanumériques)
-- [ ] Validation age (13-120)
-- [ ] Méthode `sanitize_html()` pour protéger contre XSS
-- [ ] Détection des tentatives d'injection SQL
-
-### Exercice 5 : Security Audit Logging
-- [ ] Classe `SecurityAuditLogger`
-- [ ] Logging des tentatives de connexion
-- [ ] Logging des changements de permissions
-- [ ] Logging des tentatives d'accès non autorisées
-- [ ] Logging des anomalies détectées (brute force, injection)
-
-**Format de log** :
-```json
-{
-  "timestamp": "2024-01-01T10:00:00",
-  "event_type": "LOGIN_ATTEMPT",
-  "user": "john.doe",
-  "ip_address": "192.168.1.1",
-  "severity": "INFO",
-  "details": {"success": true}
-}
-```
-
-### Exercice 6 : Application complète
-- [ ] Intégration de tous les patterns
-- [ ] Routes : `/login`, `/dashboard`, `/admin`, `/api/users`
-- [ ] Tests de sécurité :
-  - [ ] Injection SQL
-  - [ ] XSS
-  - [ ] Brute Force
-  - [ ] Privilege Escalation
-  - [ ] Session Hijacking
-
-## 🔒 Tests de sécurité
-
-### Résultats des tests
-
-| Test | Statut | Notes |
-|------|--------|-------|
-| Injection SQL | ⏳ À tester | |
-| XSS | ⏳ À tester | |
-| Brute Force | ⏳ À tester | |
-| Privilege Escalation | ⏳ À tester | |
-| Session Hijacking | ⏳ À tester | |
-
-## 📝 Documentation
-
-### Choix d'implémentation
-
-[À compléter au fur et à mesure de l'implémentation]
-
-### Décisions de sécurité
-
-[À documenter]
-
-## 🧪 Utilisation
-
-### Lancer l'application
+### Installation avec Docker
 
 ```bash
-# Depuis le dossier security_app
-python app.py
+docker-compose up -d
 ```
 
 L'application sera accessible sur `http://localhost:5000`
 
-**Note** : Assurez-vous que l'environnement virtuel est activé avant de lancer l'application.
+## Utilisation
+
+### Lancer l'application (sans Docker)
+
+1. Démarrer PostgreSQL :
+```bash
+docker-compose up -d postgres
+```
+
+2. Lancer l'application Flask :
+```bash
+python app.py
+```
+
+### Comptes de test
+
+L'application crée automatiquement trois comptes :
+- Admin : `admin` / `Admin123!`
+- Editor : `editor` / `Editor123!`
+- Viewer : `viewer` / `Viewer123!`
 
 ### Routes disponibles
 
 - `/login` - Page de connexion
+- `/register` - Page d'inscription (nouveaux utilisateurs = rôle "viewer")
 - `/dashboard` - Tableau de bord (authentification requise)
-- `/admin` - Page admin (rôle admin requis)
-- `/api/users` - API pour créer des utilisateurs (validation requise)
+- `/admin` - Page administrateur (rôle admin requis)
+- `/api/users` - API REST pour créer des utilisateurs (admin requis)
 
-## 📄 Licence
+## Réponses aux questions (Exercice 2)
 
-TP académique - Design Patterns en Sécurité Applicative
+### 1. Quelle méthode de hachage utilisez-vous et pourquoi ?
+
+Nous utilisons PBKDF2 via `werkzeug.security.generate_password_hash()`. PBKDF2 transforme un mot de passe en une chaîne sécurisée en utilisant plusieurs itérations (260000 par défaut) et un sel aléatoire unique pour chaque mot de passe. Cela rend les attaques par force brute et les tables arc-en-ciel très difficiles.
+
+### 2. Comment gérez-vous le renouvellement des sessions ?
+
+Le renouvellement est automatique. À chaque vérification de session via `check_authentication()`, la méthode `_update_session_activity()` met à jour le timestamp `last_activity` dans la base de données. La session reste valide tant que la dernière activité date de moins de 30 minutes. Si l'utilisateur reste actif, sa session est automatiquement renouvelée.
+
+### 3. Que se passe-t-il après 5 tentatives de connexion échouées ?
+
+Après 5 tentatives échouées depuis la même IP :
+- L'IP est bloquée pendant 15 minutes dans la base de données
+- L'événement est loggé dans les logs d'audit (`BRUTE_FORCE_DETECTED`)
+- Toutes les nouvelles tentatives depuis cette IP sont rejetées jusqu'à expiration
+- Le compteur est réinitialisé après une connexion réussie
+
+## Design Patterns implémentés
+
+### Authentication Enforcer
+Gestion centralisée de l'authentification : sessions (expiration 30 min), hachage Werkzeug, protection brute force (blocage après 5 tentatives), logging.
+
+### Authorization (RBAC)
+Système de rôles avec permissions :
+- **Admin** : read, write, delete, admin
+- **Editor** : read, write
+- **Viewer** : read
+
+Décorateur `@require_permission` pour protéger les routes.
+
+### Input Validation
+Validation des entrées : email (regex), mot de passe (8 caractères min, majuscule, minuscule, chiffre, caractère spécial), username (3-20 caractères alphanumériques), age (13-120).
+
+Protection injections : `sanitize_html()` échappe les caractères dangereux, `detect_sql_injection()` détecte les tentatives SQL.
+
+### Security Audit Logging
+Enregistrement de tous les événements de sécurité dans des fichiers JSON journaliers (`audit_logs/audit_YYYY-MM-DD.json`) : tentatives de connexion, changements de permissions, accès non autorisés, anomalies détectées.
+
+## Sécurités supplémentaires
+
+- Rate Limiting : 200/heure et 50/minute par défaut, 5/minute sur `/login` et `/register`
+- Ban IP automatique : blocage temporaire (3 minutes) lors de dépassement de rate limit ou détection d'injection SQL
+- Base de données PostgreSQL : requêtes paramétrées pour prévenir les injections SQL
+- Protection manipulation de rôle : nouveaux utilisateurs automatiquement assignés au rôle "viewer"
+
+## Protection contre les attaques
+
+- Injection SQL : Détection et blocage automatique
+- XSS : Sanitization HTML de toutes les entrées
+- Force brute : Blocage après 5 tentatives
+- Privilege Escalation : Vérification systématique des permissions côté serveur
+- Session Hijacking : Expiration automatique et renouvellement des sessions
+
+## Logs
+
+- `logs/app.log` : Logs généraux de l'application
+- `audit_logs/audit_YYYY-MM-DD.json` : Logs d'audit de sécurité au format JSON
 

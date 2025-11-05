@@ -1,24 +1,38 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: security_patterns_db
+    container_name: security_db
     environment:
       POSTGRES_DB: security_app
       POSTGRES_USER: security_user
       POSTGRES_PASSWORD: security_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U security_user"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: security_app
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: security_app
+      DB_USER: security_user
+      DB_PASSWORD: security_password
+      FLASK_HOST: 0.0.0.0
+      FLASK_PORT: 5000
+      FLASK_DEBUG: "False"
+    depends_on:
+      - postgres
+    volumes:
+      - ./audit_logs:/app/audit_logs
+      - ./logs:/app/logs
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
 
 volumes:
   postgres_data:
-
